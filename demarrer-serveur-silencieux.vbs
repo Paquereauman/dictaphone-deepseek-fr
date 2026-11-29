@@ -17,16 +17,49 @@ pythonw = root & "\.venv\Scripts\pythonw.exe"
 
 ' Environnement absent : on sort en silence. L'extension affichera deja
 ' un message clair ("Impossible de joindre le serveur...") le cas echeant.
-If Not fso.FileExists(pythonw) Then WScript.Quit 1
+If Not fso.FileExists(pythonw) Then
+  Journal "environnement introuvable : " & pythonw
+  WScript.Quit 1
+End If
 
 ' Deja demarre ? On ne cree pas de deuxieme instance.
-If ServeurEnMarche() Then WScript.Quit 0
+If ServeurEnMarche() Then
+  Journal "serveur deja en marche"
+  WScript.Quit 0
+End If
 
 sh.CurrentDirectory = root
 ' 0 = fenetre masquee, False = ne pas attendre la fin du processus.
-sh.Run """" & pythonw & """ -m server.app --log", 0, False
+' Au demarrage de Windows, le serveur peut echouer s'il part trop tot (pilote
+' graphique ou disque pas encore prets) : on verifie, et on retente une fois.
+Dim essai, i
+For essai = 1 To 2
+  Journal "lancement (essai " & essai & ")"
+  sh.Run """" & pythonw & """ -m server.app --log", 0, False
+  For i = 1 To 60
+    WScript.Sleep 1000
+    If ServeurEnMarche() Then
+      Journal "serveur pret apres " & i & " s"
+      WScript.Quit 0
+    End If
+  Next
+  Journal "pas de reponse apres 60 s"
+Next
+Journal "echec du demarrage"
+WScript.Quit 1
 
-WScript.Quit 0
+
+' Ajoute une ligne horodatee a logs\demarrage.log.
+Sub Journal(texte)
+  On Error Resume Next
+  Dim dossier, f
+  dossier = root & "\logs"
+  If Not fso.FolderExists(dossier) Then fso.CreateFolder dossier
+  Set f = fso.OpenTextFile(dossier & "\demarrage.log", 8, True)
+  f.WriteLine Now & "  " & texte
+  f.Close
+  On Error GoTo 0
+End Sub
 
 
 ' Interroge /health pour savoir si le serveur tourne deja.
